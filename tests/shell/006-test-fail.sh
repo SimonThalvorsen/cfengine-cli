@@ -23,4 +23,4 @@ if cfengine test "$tmpdir/bad.cf" > "$output_file" 2>&1; then
 fi
 cat "$output_file"
 grep -q "Lint failed" "$output_file"
-grep -q "Skipping build/deploy/run" "$output_file"
+grep -q "Skipping the test run" "$output_file"

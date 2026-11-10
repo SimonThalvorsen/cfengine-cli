@@ -1,0 +1,236 @@
+import pytest
+
+import cfengine_cli.container as container
+from cfengine_cli.utils import UserError
+
+
+@pytest.fixture
+def no_real_docker(monkeypatch):
+    """Stub out the docker checks and image build."""
+    monkeypatch.setattr(container, "require_docker", lambda: None)
+    monkeypatch.setattr(container, "_ensure_image_built", lambda *a, **k: None)
+
+
+# ---------------------------------------------------------------------------
+# require_docker
+# ---------------------------------------------------------------------------
+
+
+def test_require_docker_raises_when_missing(monkeypatch):
+    monkeypatch.setattr(container.shutil, "which", lambda name: None)
+    with pytest.raises(UserError):
+        container.require_docker()
+
+
+def test_require_docker_passes_when_present(monkeypatch):
+    monkeypatch.setattr(container.shutil, "which", lambda name: "/usr/bin/docker")
+    container.require_docker()  # doesn't raise
+
+
+# ---------------------------------------------------------------------------
+# _resolve_dockerfile_dir / _image_tag_for
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_dockerfile_defaults_to_builtin():
+    context_dir, dockerfile_path = container._resolve_dockerfile(None)
+    assert context_dir == container._DOCKERFILE_DIR
+    assert dockerfile_path == f"{container._DOCKERFILE_DIR}/Dockerfile"
+
+
+def test_resolve_dockerfile_accepts_a_directory(tmp_path):
+    assert container._resolve_dockerfile(str(tmp_path)) == (
+        str(tmp_path),
+        str(tmp_path / "Dockerfile"),
+    )
+
+
+def test_resolve_dockerfile_keeps_a_non_default_dockerfile_name(tmp_path):
+    dockerfile = tmp_path / "Dockerfile.rhel"
+    dockerfile.write_text("FROM rockylinux:9\n")
+    assert container._resolve_dockerfile(str(dockerfile)) == (
+        str(tmp_path),
+        str(dockerfile),
+    )
+
+
+def test_image_tag_for_builtin_dockerfile_is_the_stable_tag():
+    _, dockerfile_path = container._resolve_dockerfile(None)
+    assert container._image_tag_for(dockerfile_path) == container._IMAGE_TAG
+
+
+def test_image_tag_for_custom_dockerfile_is_distinct_and_deterministic(tmp_path):
+    tag_a = container._image_tag_for(str(tmp_path / "Dockerfile"))
+    tag_b = container._image_tag_for(str(tmp_path / "Dockerfile"))
+    assert tag_a == tag_b
+    assert tag_a != container._IMAGE_TAG
+    assert tag_a.startswith("cfengine-cli-test-agent-custom-")
+
+
+def test_image_tag_for_sibling_dockerfiles_differ(tmp_path):
+    tag_default = container._image_tag_for(str(tmp_path / "Dockerfile"))
+    tag_rhel = container._image_tag_for(str(tmp_path / "Dockerfile.rhel"))
+    assert tag_default != tag_rhel
+
+
+# ---------------------------------------------------------------------------
+# _ensure_image_built
+# ---------------------------------------------------------------------------
+
+
+def _record_runs(monkeypatch, returncode=0):
+    seen_cmds = []
+    monkeypatch.setattr(
+        container.subprocess,
+        "run",
+        lambda cmd, **k: seen_cmds.append(cmd)
+        or container.subprocess.CompletedProcess(cmd, returncode),
+    )
+    return seen_cmds
+
+
+def test_ensure_image_built_passes_no_cache_only_when_rebuilding(monkeypatch):
+    seen_cmds = _record_runs(monkeypatch)
+
+    container._ensure_image_built(
+        "/some/dir", "/some/dir/Dockerfile", "some-tag:latest", rebuild=False
+    )
+    container._ensure_image_built(
+        "/some/dir", "/some/dir/Dockerfile", "some-tag:latest", rebuild=True
+    )
+
+    assert "--no-cache" not in seen_cmds[0]
+    assert "--no-cache" in seen_cmds[1]
+
+
+def test_ensure_image_built_builds_the_given_dockerfile(monkeypatch):
+    seen_cmds = _record_runs(monkeypatch)
+
+    container._ensure_image_built(
+        "/some/dir", "/some/dir/Dockerfile.rhel", "some-tag:latest", rebuild=False
+    )
+
+    cmd = seen_cmds[0]
+    assert cmd[cmd.index("-f") + 1] == "/some/dir/Dockerfile.rhel"
+    assert cmd[-1] == "/some/dir"
+
+
+def test_ensure_image_built_raises_on_build_failure(monkeypatch):
+    _record_runs(monkeypatch, returncode=1)
+    with pytest.raises(UserError):
+        container._ensure_image_built(
+            "/some/dir", "/some/dir/Dockerfile", "some-tag:latest", rebuild=False
+        )
+
+
+# ---------------------------------------------------------------------------
+# _expand_directories
+# ---------------------------------------------------------------------------
+
+
+def test_expand_directories_finds_test_files_skipping_hidden_dirs(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.cf").write_text("")
+    (tmp_path / "tests" / "lib.cf").write_text("")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "test_x.cf").write_text("")
+
+    expanded = container._expand_directories([str(tmp_path)])
+
+    assert expanded == [str(tmp_path / "tests" / "test_a.cf")]
+
+
+# ---------------------------------------------------------------------------
+# _bundle_names_declared_in
+# ---------------------------------------------------------------------------
+
+
+def test_bundle_names_declared_in_single_bundle(tmp_path):
+    path = tmp_path / "test_foo.cf"
+    path.write_text('bundle agent test_foo\n{\n  assert:\n    "x" pass => "true";\n}\n')
+    assert container._bundle_names_declared_in(str(path)) == ["test_foo"]
+
+
+def test_bundle_names_declared_in_excludes_bundles_without_assert_section(tmp_path):
+    path = tmp_path / "test_foo.cf"
+    path.write_text(
+        'bundle agent variables\n{\n  vars:\n    "x" string => "1";\n}\n'
+        '\nbundle agent test_foo\n{\n  assert:\n    "x" pass => "true";\n}\n'
+    )
+    assert container._bundle_names_declared_in(str(path)) == ["test_foo"]
+
+
+def test_bundle_names_declared_in_raises_without_declaration(tmp_path):
+    path = tmp_path / "test_foo.cf"
+    path.write_text("# no bundle here\n")
+    with pytest.raises(UserError):
+        container._bundle_names_declared_in(str(path))
+
+
+def test_bundle_names_declared_in_raises_when_no_bundle_has_assert_section(tmp_path):
+    path = tmp_path / "test_foo.cf"
+    path.write_text('bundle agent variables\n{\n  vars:\n    "x" string => "1";\n}\n')
+    with pytest.raises(UserError):
+        container._bundle_names_declared_in(str(path))
+
+
+# ---------------------------------------------------------------------------
+# run_files_in_container
+# ---------------------------------------------------------------------------
+
+
+def test_run_files_in_container_raises_without_test_files(no_real_docker, tmp_path):
+    lib = tmp_path / "lib.cf"
+    lib.write_text("bundle agent lib {}\n")
+
+    with pytest.raises(UserError):
+        container.run_files_in_container([str(lib)])
+
+
+_TEST_X = 'bundle agent test_x\n{\n  assert:\n    "x" pass => "true";\n}\n'
+
+
+def _capture_run_and_parse(monkeypatch):
+    calls = []
+
+    def fake_run_and_parse(mount_args, script, test_names, image):
+        calls.append(mount_args)
+        return container.RunResults(set(test_names), {n: [] for n in test_names}, [])
+
+    monkeypatch.setattr(container, "run_and_parse", fake_run_and_parse)
+    monkeypatch.setattr(container, "print_report", lambda *a: 0)
+    return calls
+
+
+def test_run_files_in_container_mounts_the_project_dir(
+    no_real_docker, monkeypatch, tmp_path
+):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.cf").write_text(_TEST_X)
+    monkeypatch.chdir(tmp_path)
+    calls = _capture_run_and_parse(monkeypatch)
+
+    container.run_files_in_container(["tests"])
+
+    assert f"{tmp_path}:/mnt/project:ro" in calls[0]
+
+
+def test_run_files_in_container_rejects_tests_outside_cwd(
+    no_real_docker, monkeypatch, tmp_path
+):
+    (tmp_path / "test_x.cf").write_text(_TEST_X)
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "sub")
+
+    with pytest.raises(UserError):
+        container.run_files_in_container([str(tmp_path / "test_x.cf")])
+
+
+def test_run_cf_content_wraps_each_bundle_and_loads_the_test():
+    content = container._run_cf_content(
+        "/mnt/project/tests/test_x.cf", [("test_x", "tests/test_x.cf::test_x")]
+    )
+
+    assert '"/mnt/project/tests/test_x.cf"' in content
+    assert '"cftest_start_0", "test_x", "cftest_done_0"' in content
+    assert "[CFTEST-DONE] tests/test_x.cf::test_x" in content
