@@ -12,6 +12,10 @@ _DONE_RE = re.compile(r"\[CFTEST-DONE\] (\S+)")
 _INVALID_ASSERT_RE = re.compile(
     r"error: (.*) for assert promise with promiser '([^']*)'"
 )
+# Same for an assert: promise whose variables never resolved
+_UNRESOLVED_ASSERT_RE = re.compile(
+    r"error: assert promise with promiser '([^']*)' has unresolved"
+)
 
 _GREEN = "\033[32m"
 _RED = "\033[31m"
@@ -75,6 +79,11 @@ def run_and_parse(
         if invalid_match and current:
             reason, name = invalid_match.groups()
             _record(results, current, "FAIL", name, f"invalid assert: {reason}")
+
+        unresolved_match = _UNRESOLVED_ASSERT_RE.search(line)
+        if unresolved_match and current:
+            name = unresolved_match.group(1)
+            _record(results, current, "FAIL", name, "unresolved variables")
 
         done_match = _DONE_RE.search(line)
         if done_match:

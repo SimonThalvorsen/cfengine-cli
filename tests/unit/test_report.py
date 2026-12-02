@@ -49,6 +49,21 @@ def test_run_and_parse_records_invalid_assert_as_fail(monkeypatch):
     assert results.marks_by_test["file.cf::bundle_a"] == ["F"]
 
 
+def test_run_and_parse_records_unresolved_assert_as_fail(monkeypatch):
+    lines = [
+        "[CFTEST-START] file.cf::bundle_a\n",
+        "   error: assert promise with promiser 'oops' has unresolved/unexpanded "
+        "variables\n",
+        "[CFTEST-DONE] file.cf::bundle_a\n",
+    ]
+    monkeypatch.setattr(report.subprocess, "Popen", lambda *a, **k: _FakeProc(lines))
+
+    results = report.run_and_parse([], "script", ["file.cf::bundle_a"], image="img")
+
+    assert results.failures == [("file.cf::bundle_a", "oops", "unresolved variables")]
+    assert results.marks_by_test["file.cf::bundle_a"] == ["F"]
+
+
 def test_run_and_parse_keeps_every_result_for_a_repeated_promiser(monkeypatch):
     lines = [
         "[CFTEST-START] file.cf::bundle_a\n",
