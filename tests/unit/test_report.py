@@ -25,7 +25,9 @@ def test_run_and_parse_attributes_pass_and_fail_to_current_test(monkeypatch, cap
 
     results = report.run_and_parse([], "script", ["file.cf::bundle_a"], image="img")
 
-    assert results.failures == [("file.cf::bundle_a", "another check", "it broke")]
+    assert results.failures == [
+        ("FAIL", "file.cf::bundle_a", "another check", "it broke")
+    ]
     assert results.completed == {"file.cf::bundle_a"}
     assert results.marks_by_test["file.cf::bundle_a"] == [".", "F"]
     # The FAIL is printed as soon as it's parsed, not only in the recap
@@ -33,7 +35,7 @@ def test_run_and_parse_attributes_pass_and_fail_to_current_test(monkeypatch, cap
     assert "FAIL   file.cf::bundle_a::another check  ->  it broke" in out
 
 
-def test_run_and_parse_records_invalid_assert_as_fail(monkeypatch):
+def test_run_and_parse_records_invalid_assert_as_error(monkeypatch):
     lines = [
         "[CFTEST-START] file.cf::bundle_a\n",
         "error: wrong type for 'int' for assert promise with promiser 'oops'\n",
@@ -43,13 +45,14 @@ def test_run_and_parse_records_invalid_assert_as_fail(monkeypatch):
 
     results = report.run_and_parse([], "script", ["file.cf::bundle_a"], image="img")
 
-    [(_test, name, reason)] = results.failures
+    [(outcome, _, name, reason)] = results.failures
+    assert outcome == "ERROR"
     assert name == "oops"
     assert "invalid assert: wrong type for 'int'" == reason
-    assert results.marks_by_test["file.cf::bundle_a"] == ["F"]
+    assert results.marks_by_test["file.cf::bundle_a"] == ["E"]
 
 
-def test_run_and_parse_records_unresolved_assert_as_fail(monkeypatch):
+def test_run_and_parse_records_unresolved_assert_as_error(monkeypatch):
     lines = [
         "[CFTEST-START] file.cf::bundle_a\n",
         "   error: assert promise with promiser 'oops' has unresolved/unexpanded "
@@ -60,8 +63,10 @@ def test_run_and_parse_records_unresolved_assert_as_fail(monkeypatch):
 
     results = report.run_and_parse([], "script", ["file.cf::bundle_a"], image="img")
 
-    assert results.failures == [("file.cf::bundle_a", "oops", "unresolved variables")]
-    assert results.marks_by_test["file.cf::bundle_a"] == ["F"]
+    assert results.failures == [
+        ("ERROR", "file.cf::bundle_a", "oops", "unresolved variables")
+    ]
+    assert results.marks_by_test["file.cf::bundle_a"] == ["E"]
 
 
 def test_run_and_parse_keeps_every_result_for_a_repeated_promiser(monkeypatch):
@@ -84,7 +89,7 @@ def test_print_report_counts_every_result_for_a_repeated_promiser(capsys):
     results = RunResults(
         completed={"t"},
         marks_by_test={"t": ["F", "."]},
-        failures=[("t", "check", "broke")],
+        failures=[("FAIL", "t", "check", "broke")],
     )
     rc = report.print_report(["t"], results)
     out = capsys.readouterr().out
@@ -136,3 +141,17 @@ def test_run_and_parse_ignores_asserts_after_done_marker(monkeypatch):
     assert results.marks_by_test["file.cf::bundle_a"] == ["."]
     assert results.failures == []
     assert report._outcome_of("file.cf::bundle_a", results) == "PASS"
+
+
+def test_print_report_counts_asserts_that_never_ran_as_errors(capsys):
+    results = RunResults(
+        completed={"t"},
+        marks_by_test={"t": [".", "E"]},
+        failures=[("ERROR", "t", "check", "unresolved variables")],
+    )
+    rc = report.print_report(["t"], results)
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert report._outcome_of("t", results) == "ERROR"
+    assert "1 passed, 0 failed, 1 errors" in out
+    assert "ERROR  t::check  ->  unresolved variables" in out

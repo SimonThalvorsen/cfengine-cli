@@ -8,7 +8,8 @@ _ASSERT_RE = re.compile(r"\[ASSERT\] (PASS|FAIL) (.+?)(?: # (.*))?$")
 _START_RE = re.compile(r"\[CFTEST-START\] (\S+)")
 _DONE_RE = re.compile(r"\[CFTEST-DONE\] (\S+)")
 # An assert: promise that fails validation is skipped by cf-agent and never
-# prints a verdict, so it has to be caught from the error itself
+# prints a verdict, so it has to be caught from the error itself (an ERROR,
+# as the check never ran)
 _INVALID_ASSERT_RE = re.compile(
     r"error: (.*) for assert promise with promiser '([^']*)'"
 )
@@ -28,25 +29,26 @@ def _color(text: str, code: str) -> str:
 
 class RunResults(NamedTuple):
     completed: set  # test (bundle) names that ran to completion
-    marks_by_test: dict  # test name -> list of "." / "F", one per assert, in order
-    failures: list  # [(test, assertion, reason), ...], in the order they failed
+    marks_by_test: dict  # test name -> "." / "F" / "E" per assert, in order
+    failures: list  # [(outcome, test, assertion, reason), ...], in order
 
 
-def _failure_line(test: str, assertion: str, reason: str) -> str:
+def _failure_line(outcome: str, test: str, assertion: str, reason: str) -> str:
     suffix = f"  ->  {reason}" if reason else ""
-    return f"  {_color('FAIL', _RED)}   {test}::{assertion}{suffix}"
+    padded = outcome.ljust(5)
+    return f"  {_color(padded, _RED)}  {test}::{assertion}{suffix}"
 
 
 def _record(results: RunResults, test: str, outcome: str, assertion: str, reason: str):
-    """Tallies one assert result as it streams in; a FAIL is printed right
-    away (and kept for the end-of-run recap), so it's visible next to the
-    agent output that caused it."""
+    """Tallies one assert result as it streams in; a FAIL or ERROR is
+    printed right away (and kept for the end-of-run recap), so it's visible
+    next to the agent output that caused it."""
     if outcome == "PASS":
         results.marks_by_test[test].append(".")
         return
-    results.marks_by_test[test].append("F")
-    results.failures.append((test, assertion, reason))
-    print(_failure_line(test, assertion, reason), flush=True)
+    results.marks_by_test[test].append("F" if outcome == "FAIL" else "E")
+    results.failures.append((outcome, test, assertion, reason))
+    print(_failure_line(outcome, test, assertion, reason), flush=True)
 
 
 def run_and_parse(
@@ -78,12 +80,12 @@ def run_and_parse(
         invalid_match = _INVALID_ASSERT_RE.search(line)
         if invalid_match and current:
             reason, name = invalid_match.groups()
-            _record(results, current, "FAIL", name, f"invalid assert: {reason}")
+            _record(results, current, "ERROR", name, f"invalid assert: {reason}")
 
         unresolved_match = _UNRESOLVED_ASSERT_RE.search(line)
         if unresolved_match and current:
             name = unresolved_match.group(1)
-            _record(results, current, "FAIL", name, "unresolved variables")
+            _record(results, current, "ERROR", name, "unresolved variables")
 
         done_match = _DONE_RE.search(line)
         if done_match:
@@ -109,8 +111,8 @@ def _assert_dots(name: str, results: RunResults) -> str:
 def _outcome_of(name: str, results: RunResults) -> str:
     """cftest_marker only fires if the test bundle finished evaluating, so a
     fatal abort (syntax error, missing bundle, ...) shows as ERROR rather
-    than FAIL."""
-    if name not in results.completed:
+    than FAIL, as does an assert that never ran."""
+    if name not in results.completed or "E" in results.marks_by_test[name]:
         return "ERROR"
     if "F" in results.marks_by_test[name]:
         return "FAIL"
@@ -124,13 +126,14 @@ def print_report(test_names: list, results: RunResults) -> int:
     for name in test_names:
         print(f"{name}  {_assert_dots(name, results)}")
     print("=" * 40)
-    # Passed/failed count individual assert: checks, like pytest counts test
-    # functions; errors count per test bundle (row), since an aborted run
-    # never reports the rest of its checks.
+    # Counts individual assert: checks, like pytest counts test functions,
+    # plus one error per aborted test bundle, as it never reports the rest
+    # of its checks.
     marks = Counter(mark for name in test_names for mark in results.marks_by_test[name])
-    errored = sum(1 for _, outcome in outcomes if outcome == "ERROR")
+    aborted = sum(1 for name in test_names if name not in results.completed)
     passed = marks["."]
     failed = marks["F"]
+    errored = marks["E"] + aborted
     print(
         f"  cfengine test: {_color(f'{passed} passed', _GREEN)}, "
         f"{_color(f'{failed} failed', _RED)}, "
@@ -141,10 +144,10 @@ def print_report(test_names: list, results: RunResults) -> int:
     if all(outcome == "PASS" for _, outcome in outcomes):
         return 0
 
-    for test, assertion, reason in results.failures:
-        print(_failure_line(test, assertion, reason))
-    for name, outcome in outcomes:
-        if outcome == "ERROR":
+    for failure in results.failures:
+        print(_failure_line(*failure))
+    for name in test_names:
+        if name not in results.completed:
             print(
                 f"  {_color('ERROR', _RED)}  {name}  ->  test did not run to completion -- check "
                 "output above for a cf-agent error (syntax error, missing bundle, ...)"
