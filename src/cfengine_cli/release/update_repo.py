@@ -161,7 +161,18 @@ def _update_apt(apt: Path, output_dir: str) -> None:
 
 def _update_yum(directory: Path, output_dir: str) -> None:
     """Regenerate and sign the YUM metadata of one arch."""
-    _ = run(["createrepo_c", "--simple-md-filenames", str(directory)])
+    # As the published metadata: gzip, as newer versions default to zstd,
+    # which old clients can't read, and sqlite databases for yum
+    _ = run(
+        [
+            "createrepo_c",
+            "--simple-md-filenames",
+            "--general-compress-type",
+            "gz",
+            "--database",
+            str(directory),
+        ]
+    )
     repomd = directory / "repodata/repomd.xml"
     with atomic_write(repomd.with_name("repomd.xml.asc"), output_dir) as signature:
         _ = run([*REPO_GPG, "--detach-sign", "--output", str(signature), str(repomd)])
