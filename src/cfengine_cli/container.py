@@ -215,6 +215,26 @@ def _run_cf_content(test_mount: str, bundle_reports: list) -> str:
     )
 
 
+def run_in_container(
+    masterfiles_dir: str, dockerfile: str | None = None, rebuild: bool = False
+) -> int:
+    """Bootstraps to the given built masterfiles and runs the full policy."""
+    require_docker()
+    context_dir, dockerfile_path = _resolve_dockerfile(dockerfile)
+    image_tag = _image_tag_for(dockerfile_path)
+    _ensure_image_built(context_dir, dockerfile_path, image_tag, rebuild)
+    mount = f"{os.path.abspath(masterfiles_dir)}:/mnt/masterfiles:ro"
+    script = (
+        "rm -rf /var/cfengine/inputs /var/cfengine/masterfiles "
+        "&& cp -r /mnt/masterfiles /var/cfengine/masterfiles "
+        f"&& {paths.bin('cf-agent')} --bootstrap 127.0.0.1 "
+        f"&& {paths.bin('cf-agent')} -KIf update.cf "
+        f"&& {paths.bin('cf-agent')} -KI"
+    )
+    cmd = ["docker", "run", "--rm", "-v", mount, image_tag, "sh", "-c", script]
+    return subprocess.run(cmd).returncode
+
+
 def run_files_in_container(
     files: list, dockerfile: str | None = None, rebuild: bool = False
 ) -> int:

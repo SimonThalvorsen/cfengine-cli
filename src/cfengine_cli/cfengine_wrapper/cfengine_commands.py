@@ -24,7 +24,11 @@ from cfbs.commands import (
 )
 
 from cfengine_cli.utils import UserError
-from cfengine_cli.container import run_files_in_container, discover_test_files
+from cfengine_cli.container import (
+    run_files_in_container,
+    run_in_container,
+    discover_test_files,
+)
 from cfengine_cli.cfengine_wrapper.cfengine_objects import (
     Executable,
     ensure_default_agent_flags,
@@ -326,6 +330,11 @@ def test(
     rebuild: bool = False,
 ) -> int:
     files = files or discover_test_files()
+    if not files and is_cfbs_repo():
+        # No tests: build and run the whole policy set, as before test_*.cf
+        return build_command() or run_in_container(
+            "out/masterfiles", dockerfile, rebuild
+        )
     if not files:
         raise UserError(
             "Nothing to test here -- no test_*.cf files found in tests/ or ."
