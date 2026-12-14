@@ -75,6 +75,9 @@ cfengine test tests/
 # Run from the project root, which is mounted into the container, so a test
 # can load project files relative to itself via $(this.promise_dirname)
 
+# Copy the built-in Dockerfile into the project, to edit FROM etc.
+cfengine test --init-dockerfile
+
 # Test against a custom base image (e.g. a different distro), bypassing the build cache
 cfengine test --dockerfile ./my-ubuntu.Dockerfile --rebuild
 ```

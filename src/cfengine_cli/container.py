@@ -22,6 +22,20 @@ def assert_module_declaration_path() -> str:
     return os.path.join(_DOCKERFILE_DIR, "assert-module", "promise_agent.cf")
 
 
+def init_dockerfile(target_dir: str = ".") -> int:
+    """Copies the built-in Dockerfile (and the assert-module/ it COPYs) into
+    target_dir, as a starting point for --dockerfile."""
+    files = ["Dockerfile", os.path.join("assert-module", "promise_agent.cf")]
+    existing = [f for f in files if os.path.exists(os.path.join(target_dir, f))]
+    if existing:
+        raise UserError(f"Not overwriting existing {', '.join(existing)}")
+    for f in files:
+        os.makedirs(os.path.dirname(os.path.join(target_dir, f)), exist_ok=True)
+        shutil.copy(os.path.join(_DOCKERFILE_DIR, f), os.path.join(target_dir, f))
+    print("Created Dockerfile -- edit FROM, then: cfengine test --dockerfile .")
+    return 0
+
+
 def require_docker() -> None:
     if shutil.which("docker") is None:
         raise UserError(

@@ -137,6 +137,11 @@ def _get_arg_parser():
         help="Force a clean rebuild of the test container image, bypassing "
         "Docker's build cache",
     )
+    tst.add_argument(
+        "--init-dockerfile",
+        action="store_true",
+        help="Copy the built-in Dockerfile here, to edit and use with --dockerfile",
+    )
 
     dev_parser = subp.add_parser(
         "dev", help="Utilities intended for developers / maintainers of CFEngine"
@@ -332,6 +337,7 @@ def run_command_with_args(args) -> int:
             (args.strict.lower() in ("y", "ye", "yes")),
             args.dockerfile,
             args.rebuild,
+            args.init_dockerfile,
         )
     if args.command == "report":
         return cfengine_commands.report(

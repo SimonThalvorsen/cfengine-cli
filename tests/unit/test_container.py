@@ -269,3 +269,19 @@ def test_run_cf_content_wraps_each_bundle_and_loads_the_test():
     assert '"/mnt/project/tests/test_x.cf"' in content
     assert '"cftest_start_0", "test_x", "cftest_done_0"' in content
     assert "[CFTEST-DONE] tests/test_x.cf::test_x" in content
+
+
+# init_dockerfile
+
+
+def test_init_dockerfile_copies_dockerfile_and_assert_module(tmp_path):
+    assert container.init_dockerfile(str(tmp_path)) == 0
+    assert (tmp_path / "Dockerfile").read_text().startswith("FROM ")
+    assert (tmp_path / "assert-module" / "promise_agent.cf").is_file()
+
+
+def test_init_dockerfile_refuses_to_overwrite(tmp_path):
+    (tmp_path / "Dockerfile").write_text("mine")
+    with pytest.raises(UserError):
+        container.init_dockerfile(str(tmp_path))
+    assert (tmp_path / "Dockerfile").read_text() == "mine"
