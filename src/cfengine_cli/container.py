@@ -14,6 +14,7 @@ _IMAGE_TAG = "cfengine-cli-test-agent:latest"
 _ASSERT_DECLARATION = "/var/cfengine/modules/promises/promise_agent.cf"
 _STDLIB = "/var/cfengine/inputs/lib/stdlib.cf"
 _PROJECT_MOUNT = "/mnt/project"
+_PROJECT_DIR = "/mnt/project-copy"
 
 
 def assert_module_declaration_path() -> str:
@@ -242,8 +243,8 @@ def run_files_in_container(
     from the (already bootstrapped) test image, and prints a pytest-style
     report. Each test bundle in a file is its own "<file>::<bundle>" row.
 
-    The current directory is mounted read-only at /mnt/project, so a test
-    can load other project files relative to itself via
+    The current directory is mounted read-only and copied inside
+    the container, so a test can load other project files relative to itself via
     $(this.promise_dirname) (see tests/shell/007-test-container.sh)."""
     require_docker()
     test_files = [os.path.abspath(f) for f in _expand_directories(files)]
@@ -286,18 +287,26 @@ def run_files_in_container(
         report_ids += test_names
 
         with tempfile.TemporaryDirectory(prefix="cfengine-test-") as runner_dir:
-            test_mount = f"{_PROJECT_MOUNT}/{rel_path}"
+            test_mount = f"{_PROJECT_DIR}/{rel_path}"
             with open(os.path.join(runner_dir, "run.cf"), "w") as run_cf:
                 run_cf.write(_run_cf_content(test_mount, bundle_reports))
-            mount_args = [
-                "-v",
-                f"{project_dir}:{_PROJECT_MOUNT}:ro",
-                "-v",
-                f"{runner_dir}:/mnt/runner:ro",
-            ]
+                # cf-agent refuses policy files writable by group or others,
+                # which is what a host umask like 002 gives
+                os.chmod(run_cf.name, 0o600)
+                mount_args = [
+                    "-v",
+                    f"{project_dir}:{_PROJECT_MOUNT}:ro",
+                    "-v",
+                    f"{runner_dir}:/mnt/runner:ro",
+                ]
+            # The project files may be group-writable too, so run on a
+            # copy made with a strict umask. Same for the assert declaration,
+            # as COPY in the Dockerfile keeps the host's file mode.
             # Validate first: on invalid policy cf-agent would run failsafe,
             # which on a bootstrapped host starts the daemons and never exits
             run_command = (
+                f"(umask 022 && cp -r {_PROJECT_MOUNT} {_PROJECT_DIR}) && "
+                f"chmod 600 {_ASSERT_DECLARATION} && "
                 f"{paths.bin('cf-promises')} -f /mnt/runner/run.cf && "
                 f"{paths.bin('cf-agent')} -KIf /mnt/runner/run.cf"
             )
