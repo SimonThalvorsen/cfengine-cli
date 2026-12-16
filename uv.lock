@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 
 [[package]]
@@ -34,23 +34,23 @@ wheels = [
 
 [[package]]
 name = "cf-remote"
-version = "0.9.9"
+version = "0.9.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "apache-libcloud" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e7/21/f804954c71f889e5f92be0666244cd888f87a6b01eeed9cb7ebb76609052/cf_remote-0.9.9.tar.gz", hash = "sha256:adfef9f76e63a00174b886e3cb41cea8b99fcdb2fbe3061c49bbda28fe041fc4", size = 83791, upload-time = "2026-12-04T11:35:31.717Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8f/fa/5b666533e408f3dfd945b45a6742d559e7b740d1f092204a73c647951563/cf_remote-0.9.10.tar.gz", hash = "sha256:b5d9b45b85706596592ab1186dda33cf9cef492ae6a61c9b5cedb62540f9c9a1", size = 87413, upload-time = "2026-12-10T16:30:04.215Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/49/f914ceb7e0f8de1e9a9dea694975492818f229fbb71a0d69b52e42de9237/cf_remote-0.9.9-py3-none-any.whl", hash = "sha256:c6f648e8dd24faf215611d6e9703a4d7dafcc05cde6bda1921491fd412d4651c", size = 87769, upload-time = "2026-12-04T11:35:30.454Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/3a/8cb7399ac2ac48a37fa7a219e79210d2f97a27469d28067b546e560293a7/cf_remote-0.9.10-py3-none-any.whl", hash = "sha256:87ee554dee351bd269e097e71598bc70ff2fbe30a6e75d96c5c7bdd3ad4ccd6d", size = 91401, upload-time = "2026-12-10T16:30:03.048Z" },
 ]
 
 [[package]]
 name = "cfbs"
-version = "5.8.2"
+version = "5.8.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/7f/40/34f7928710b186b77543c825ac0cde7ab31e0961449323db7bd27d550119/cfbs-5.8.2.tar.gz", hash = "sha256:d66947fd5922f76d8c85898eb2a8afc7ec1e2e67a014deca42c140414dd26bab", size = 168949, upload-time = "2026-12-04T11:22:36.836Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/61/ce/50eaeb6721c96d4dc5b3cbb767f6143d78ba22d8f9ab7232f8f9539f973d/cfbs-5.8.3.tar.gz", hash = "sha256:56b1d972a45b2df55faa6b6f569b12aceef88ec1875c1740500d72046759be17", size = 174347, upload-time = "2026-12-10T07:36:31.12Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/75/9b/bc2741e827bd1adba9c976209ad43c87468871cbe85aa9c907d183fabd25/cfbs-5.8.2-py3-none-any.whl", hash = "sha256:1c4d826680f67142370e9f783d08841e0038de2961e53ddc4dbb0fb0ff394082", size = 93262, upload-time = "2026-12-04T11:22:35.937Z" },
+    { url = "https://files.pythonhosted.org/packages/df/9f/9dff20501494a4d30703332bd53122dd48158f32e14b987ee7e01a81ecbf/cfbs-5.8.3-py3-none-any.whl", hash = "sha256:39d0f156c5ad1a34522f69d8744241f2688f77273e90d6e5ef5228ab3149416b", size = 95010, upload-time = "2026-12-10T07:36:30.191Z" },
 ]
 
 [[package]]
@@ -75,8 +75,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cf-remote", specifier = ">=0.9.9" },
-    { name = "cfbs", specifier = ">=5.8.2" },
+    { name = "cf-remote", specifier = ">=0.9.10" },
+    { name = "cfbs", specifier = ">=5.8.3" },
     { name = "markdown-it-py", specifier = ">=4.3.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pyyaml", specifier = ">=6.0.4" },
