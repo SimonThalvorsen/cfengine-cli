@@ -343,3 +343,47 @@ def test_init_dockerfile_refuses_to_overwrite(tmp_path):
     with pytest.raises(UserError):
         container.init_dockerfile(str(tmp_path))
     assert (tmp_path / "Dockerfile").read_text() == "mine"
+
+
+# ---------------------------------------------------------------------------
+# cfbs projects / --masterfiles
+# ---------------------------------------------------------------------------
+
+
+def test_run_setup_and_commit_raises_when_setup_fails(monkeypatch):
+    monkeypatch.setattr(
+        container.subprocess,
+        "run",
+        lambda *a, **k: container.subprocess.CompletedProcess(a, 1),
+    )
+    monkeypatch.setattr(container, "_docker_cleanup", lambda *a: None)
+
+    with pytest.raises(UserError):
+        container._run_setup_and_commit([], ["false"], "some-tag:latest")
+
+
+def test_run_setup_and_commit_cleans_up_when_commit_fails(monkeypatch):
+    def fake_run(cmd, **k):
+        returncode = 1 if cmd[1] == "commit" else 0
+        return container.subprocess.CompletedProcess(cmd, returncode, "", "disk full")
+
+    cleaned = []
+    monkeypatch.setattr(container.subprocess, "run", fake_run)
+    monkeypatch.setattr(container, "_docker_cleanup", lambda *a: cleaned.append(a))
+
+    with pytest.raises(UserError, match="disk full"):
+        container._run_setup_and_commit([], ["true"], "some-tag:latest")
+    assert cleaned and cleaned[0][0] == "rm"
+
+
+def test_run_setup_and_commit_cleans_up_on_ctrl_c(monkeypatch):
+    def fake_run(cmd, **k):
+        raise KeyboardInterrupt
+
+    cleaned = []
+    monkeypatch.setattr(container.subprocess, "run", fake_run)
+    monkeypatch.setattr(container, "_docker_cleanup", lambda *a: cleaned.append(a))
+
+    with pytest.raises(KeyboardInterrupt):
+        container._run_setup_and_commit([], ["true"], "some-tag:latest")
+    assert cleaned and cleaned[0][:2] == ("rm", "-f")

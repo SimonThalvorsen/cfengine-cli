@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 
 from cfengine_cli import paths
 from cfengine_cli.report import RunResults, run_and_parse, print_report
@@ -77,6 +78,51 @@ def _ensure_image_built(
     result = subprocess.run(cmd)
     if result.returncode != 0:
         raise UserError("Failed to build the cfengine-test Docker image.")
+
+
+def _docker_cleanup(*args: str) -> None:
+    """Best-effort `docker <args>` for rm/rmi cleanup."""
+    subprocess.run(["docker", *args], capture_output=True)
+
+
+def _run_setup_and_commit(
+    mount_args: list, setup_commands: list, image_tag: str
+) -> str:
+    """Runs setup_commands once in a throwaway container and commits the
+    result to an image, so every test starts pre-set-up."""
+    container_name = f"cfengine-cli-test-prep-{uuid.uuid4().hex[:12]}"
+    prepped_tag = f"cfengine-cli-test-agent-prepped:{uuid.uuid4().hex[:12]}"
+    try:
+        setup = subprocess.run(
+            [
+                "docker",
+                "run",
+                "--name",
+                container_name,
+                *mount_args,
+                image_tag,
+                "sh",
+                "-c",
+                " && ".join(setup_commands),
+            ]
+        )
+        if setup.returncode != 0:
+            raise UserError(
+                "Failed to set up the test environment -- see output above."
+            )
+        commit = subprocess.run(
+            ["docker", "commit", container_name, prepped_tag],
+            capture_output=True,
+            text=True,
+        )
+        if commit.returncode != 0:
+            raise UserError(
+                f"Failed to commit the prepared test container: {commit.stderr.strip()}"
+            )
+    finally:
+        # Also on Ctrl-C, which doesn't stop the container by itself
+        _docker_cleanup("rm", "-f", container_name)
+    return prepped_tag
 
 
 def _node_text(node) -> str:
