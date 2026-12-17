@@ -3,7 +3,7 @@ bundle agent test_service_config_contents
   files:
     "/tmp/cfengine_test_suite_service.conf"
       create => "true",
-      content => "mode=standalone$(const.n)retries=3$(const.n)",
+      content => "$(def.expected_contents)",
       perms => demo_perms;
 
   assert:
@@ -11,9 +11,9 @@ bundle agent test_service_config_contents
       file => "/tmp/cfengine_test_suite_service.conf",
       exists => "true";
 
-    "config file has the expected contents"
+    "config file has the fixture's contents"
       file => "/tmp/cfengine_test_suite_service.conf",
-      contents => "mode=standalone$(const.n)retries=3$(const.n)";
+      contents => "$(def.expected_contents)";
 }
 
 bundle agent test_service_config_permissions
@@ -21,7 +21,7 @@ bundle agent test_service_config_permissions
   files:
     "/tmp/cfengine_test_suite_service.conf"
       create => "true",
-      content => "mode=standalone$(const.n)retries=3$(const.n)",
+      content => "$(def.expected_contents)",
       perms => demo_perms;
 
   assert:

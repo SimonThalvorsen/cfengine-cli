@@ -170,6 +170,13 @@ def discover_module_files() -> list:
     return sorted(glob.glob("*/main.cf"))
 
 
+def _fixture_for(test_file: str) -> str | None:
+    """tests/fixtures/test_x.json for tests/test_x.cf, if it exists."""
+    stem = os.path.splitext(os.path.basename(test_file))[0]
+    fixture = os.path.join(os.path.dirname(test_file), "fixtures", f"{stem}.json")
+    return fixture if os.path.isfile(fixture) else None
+
+
 def _expand_directories(paths: list) -> list:
     """Files are kept as given; directories are walked for test_*.cf files,
     skipping hidden directories."""
@@ -252,7 +259,8 @@ def run_files_in_container(
     The current directory is mounted read-only and copied inside
     the container, so a test can load other project files relative to itself via
     $(this.promise_dirname) (see tests/shell/007-test-container.sh).
-    Module files (`*/main.cf`) are loaded in every test."""
+    Module files (`*/main.cf`) are loaded in every test, and a
+    tests/fixtures/test_x.json is used as test_x.cf's def.json."""
     require_docker()
     test_files = [os.path.abspath(f) for f in _expand_directories(files)]
     test_files = list(dict.fromkeys(f for f in test_files if _is_test_file(f)))
@@ -308,6 +316,10 @@ def run_files_in_container(
                     "-v",
                     f"{runner_dir}:/mnt/runner:ro",
                 ]
+            # Augments are read from next to the entry file, run.cf
+            fixture = _fixture_for(test_file)
+            if fixture is not None:
+                shutil.copyfile(fixture, os.path.join(runner_dir, "def.json"))
             # The project files may be group-writable too, so run on a
             # copy made with a strict umask. Same for the assert declaration,
             # as COPY in the Dockerfile keeps the host's file mode.

@@ -306,6 +306,29 @@ def test_run_files_in_container_loads_modules(no_real_docker, monkeypatch, tmp_p
     assert '"/mnt/project-copy/mod/main.cf"' in runner_dirs[0]["run.cf"]
 
 
+def test_fixture_for_finds_the_fixture_of_a_test(tmp_path):
+    (tmp_path / "fixtures").mkdir()
+    (tmp_path / "fixtures" / "test_x.json").write_text("{}")
+    assert container._fixture_for(str(tmp_path / "test_x.cf")) == str(
+        tmp_path / "fixtures" / "test_x.json"
+    )
+    assert container._fixture_for(str(tmp_path / "test_y.cf")) is None
+
+
+def test_run_files_in_container_uses_the_fixture_as_def_json(
+    no_real_docker, monkeypatch, tmp_path
+):
+    (tmp_path / "tests" / "fixtures").mkdir(parents=True)
+    (tmp_path / "tests" / "test_x.cf").write_text(_TEST_X)
+    (tmp_path / "tests" / "fixtures" / "test_x.json").write_text('{"vars": {}}')
+    monkeypatch.chdir(tmp_path)
+    runner_dirs = _capture_runner_dirs(monkeypatch)
+
+    container.run_files_in_container(["tests"])
+
+    assert runner_dirs[0]["def.json"] == '{"vars": {}}'
+
+
 # init_dockerfile
 
 
