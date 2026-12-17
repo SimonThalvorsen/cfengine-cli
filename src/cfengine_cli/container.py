@@ -11,7 +11,13 @@ from cfbs.commands import build_command
 from cfbs.utils import is_cfbs_repo
 
 from cfengine_cli import paths
-from cfengine_cli.report import RunResults, run_and_parse, print_report
+from cfengine_cli.report import (
+    RunResults,
+    run_and_parse,
+    print_report,
+    run_and_scan_asserts,
+    print_assert_totals,
+)
 from cfengine_cli.lint import _parse_policy_file
 from cfengine_cli.utils import UserError
 
@@ -377,21 +383,48 @@ def _run_cf_content(inputs: list, bundle_reports: list) -> str:
 def run_in_container(
     masterfiles_dir: str, dockerfile: str | None = None, rebuild: bool = False
 ) -> int:
-    """Bootstraps to the given built masterfiles and runs the full policy."""
+    """For a project without test_*.cf files: runs its promises.cf once and
+    reports any [ASSERT] lines it prints, otherwise cf-agent's exit code."""
+    if not _has_promises_cf(masterfiles_dir):
+        raise UserError(
+            f"Nothing to run -- '{masterfiles_dir}' has no promises.cf and "
+            "there are no test_*.cf files."
+        )
     require_docker()
     context_dir, dockerfile_path = _resolve_dockerfile(dockerfile)
     image_tag = _image_tag_for(dockerfile_path)
     _ensure_image_built(context_dir, dockerfile_path, image_tag, rebuild)
-    mount = f"{os.path.abspath(masterfiles_dir)}:/mnt/masterfiles:ro"
-    script = (
-        "rm -rf /var/cfengine/inputs /var/cfengine/masterfiles "
-        "&& cp -r /mnt/masterfiles /var/cfengine/masterfiles "
-        f"&& {paths.bin('cf-agent')} --bootstrap 127.0.0.1 "
-        f"&& {paths.bin('cf-agent')} -KIf update.cf "
-        f"&& {paths.bin('cf-agent')} -KI"
+
+    project = _project_setup(masterfiles_dir, run_policy_in_setup=False)
+    prepped_image = _run_setup_and_commit(
+        project.mount_args, project.setup_commands, image_tag
     )
-    cmd = ["docker", "run", "--rm", "-v", mount, image_tag, "sh", "-c", script]
-    return subprocess.run(cmd).returncode
+    promises = "/var/cfengine/masterfiles/promises.cf"
+    try:
+        results = run_and_scan_asserts(
+            [
+                "docker",
+                "run",
+                "--rm",
+                prepped_image,
+                "sh",
+                "-c",
+                f"{paths.bin('cf-promises')} -f {promises} && "
+                f"{paths.bin('cf-agent')} -KIf {promises}",
+            ]
+        )
+    finally:
+        _docker_cleanup("rmi", prepped_image)
+
+    # A failing assert alone doesn't make cf-agent exit non-zero, so a
+    # non-zero exit means the run itself broke
+    if results.passed == results.failed == results.errors == 0:
+        if results.returncode != 0:
+            print(f"cf-agent exited with code {results.returncode} -- see above")
+        return results.returncode
+    errors = results.errors + (1 if results.returncode != 0 else 0)
+    rc = print_assert_totals(results.passed, results.failed, errors)
+    return results.returncode or rc
 
 
 def run_files_in_container(

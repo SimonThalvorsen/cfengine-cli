@@ -96,6 +96,45 @@ def run_and_parse(
     return results
 
 
+class DeployResults(NamedTuple):
+    returncode: int
+    passed: int
+    failed: int
+    errors: int
+
+
+def run_and_scan_asserts(cmd: list) -> DeployResults:
+    """Like run_and_parse, but for one plain policy run without START/DONE
+    markers: asserts are just counted."""
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    assert proc.stdout is not None
+
+    marks = Counter()
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+        assert_match = _ASSERT_RE.search(line)
+        if assert_match:
+            marks[assert_match.group(1)] += 1
+        elif _INVALID_ASSERT_RE.search(line) or _UNRESOLVED_ASSERT_RE.search(line):
+            marks["ERROR"] += 1
+
+    proc.wait()
+    return DeployResults(proc.returncode, marks["PASS"], marks["FAIL"], marks["ERROR"])
+
+
+def print_assert_totals(passed: int, failed: int, errors: int = 0) -> int:
+    print()
+    print("=" * 40)
+    print(
+        f"  cfengine test: {_color(f'{passed} passed', _GREEN)}, "
+        f"{_color(f'{failed} failed', _RED)}, {errors} errors"
+    )
+    print("=" * 40)
+    return 0 if failed == 0 and errors == 0 else 1
+
+
 def _assert_dots(name: str, results: RunResults) -> str:
     """One character per assert, in order; an incomplete test gets a
     trailing "E", like pytest's "...E...." distinguishes error from fail."""

@@ -81,6 +81,9 @@ cfengine test tests/
 # runs its promises.cf once, then runs the tests
 cfengine test
 
+# Without any test_*.cf files, the project's promises.cf is run, and any
+# asserts in it are counted
+
 # Outside a cfbs project: test against a built masterfiles directory
 cfengine test --masterfiles ./out/masterfiles
 

@@ -3,6 +3,7 @@ import os
 import pytest
 
 import cfengine_cli.container as container
+from cfengine_cli.report import DeployResults
 from cfengine_cli.utils import UserError
 
 
@@ -481,3 +482,44 @@ def test_prepare_test_masterfiles_rejects_flag_in_cfbs_project(monkeypatch, tmp_
     monkeypatch.setattr(container, "is_cfbs_repo", lambda: True)
     with pytest.raises(UserError, match="cfbs project"):
         container.prepare_test_masterfiles(str(tmp_path))
+
+
+def _scanned(monkeypatch, **counts):
+    results = DeployResults(**counts)
+    monkeypatch.setattr(container, "run_and_scan_asserts", lambda cmd: results)
+    monkeypatch.setattr(container, "_run_setup_and_commit", lambda *a: "prepped")
+    monkeypatch.setattr(container, "_docker_cleanup", lambda *a: None)
+
+
+def test_run_in_container_reports_totals_when_asserts_are_present(
+    no_real_docker, monkeypatch, tmp_path, capsys
+):
+    _scanned(monkeypatch, returncode=0, passed=2, failed=1, errors=0)
+    (tmp_path / "promises.cf").write_text("")
+
+    assert container.run_in_container(str(tmp_path)) == 1
+    assert "2 passed, 1 failed, 0 errors" in capsys.readouterr().out
+
+
+def test_run_in_container_returns_raw_exit_code_without_asserts(
+    no_real_docker, monkeypatch, tmp_path
+):
+    _scanned(monkeypatch, returncode=7, passed=0, failed=0, errors=0)
+    (tmp_path / "promises.cf").write_text("")
+
+    assert container.run_in_container(str(tmp_path)) == 7
+
+
+def test_run_in_container_counts_a_broken_run_as_an_error(
+    no_real_docker, monkeypatch, tmp_path, capsys
+):
+    _scanned(monkeypatch, returncode=2, passed=1, failed=0, errors=0)
+    (tmp_path / "promises.cf").write_text("")
+
+    assert container.run_in_container(str(tmp_path)) == 2
+    assert "1 passed, 0 failed, 1 errors" in capsys.readouterr().out
+
+
+def test_run_in_container_needs_promises_cf(tmp_path):
+    with pytest.raises(UserError, match="promises.cf"):
+        container.run_in_container(str(tmp_path))

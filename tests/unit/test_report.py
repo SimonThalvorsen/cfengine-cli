@@ -155,3 +155,25 @@ def test_print_report_counts_asserts_that_never_ran_as_errors(capsys):
     assert report._outcome_of("t", results) == "ERROR"
     assert "1 passed, 0 failed, 1 errors" in out
     assert "ERROR  t::check  ->  unresolved variables" in out
+
+
+def test_run_and_scan_asserts_counts_pass_fail_and_errors(monkeypatch):
+    lines = [
+        "    info: [ASSERT] PASS one\n",
+        "   error: [ASSERT] FAIL two # bad\n",
+        "error: wrong type for 'int' for assert promise with promiser 'three'\n",
+        "error: assert promise with promiser 'four' has unresolved/unexpanded "
+        "variables\n",
+    ]
+    monkeypatch.setattr(
+        report.subprocess, "Popen", lambda *a, **k: _FakeProc(lines, returncode=1)
+    )
+
+    assert report.run_and_scan_asserts(["docker", "run"]) == (1, 1, 1, 2)
+
+
+def test_print_assert_totals_fails_on_failures_or_errors(capsys):
+    assert report.print_assert_totals(passed=3, failed=0) == 0
+    assert "3 passed, 0 failed, 0 errors" in capsys.readouterr().out
+    assert report.print_assert_totals(passed=1, failed=2) == 1
+    assert report.print_assert_totals(passed=1, failed=0, errors=1) == 1
