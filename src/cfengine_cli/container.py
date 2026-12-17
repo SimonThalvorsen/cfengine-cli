@@ -290,21 +290,28 @@ def run_files_in_container(
             f"{dockerfile} lacks CFEngine/the assert module -- base it on the built-in one."
         )
 
+    base_inputs = [_STDLIB, _ASSERT_DECLARATION]
+    return _run_tests(bundles, project_dir, base_inputs, image_tag)
+
+
+def _run_tests(
+    bundles: dict, project_dir: str, base_inputs: list, image_tag: str
+) -> int:
+    """bundles: {test file: names of its test bundles}. base_inputs are
+    loaded before the module files and the test itself."""
     module_mounts = [f"{_PROJECT_DIR}/{m}" for m in discover_module_files()]
     report_ids = []
     results = RunResults(set(), {}, [])
-    for test_file in test_files:
+    for test_file, bundle_names in bundles.items():
         rel_path = os.path.relpath(test_file, project_dir)
         file_report_id = rel_path.replace(" ", "_")
-        bundle_reports = [
-            (name, f"{file_report_id}::{name}") for name in bundles[test_file]
-        ]
+        bundle_reports = [(name, f"{file_report_id}::{name}") for name in bundle_names]
         test_names = [report_id for _, report_id in bundle_reports]
         report_ids += test_names
 
         with tempfile.TemporaryDirectory(prefix="cfengine-test-") as runner_dir:
             test_mount = f"{_PROJECT_DIR}/{rel_path}"
-            inputs = [_STDLIB, _ASSERT_DECLARATION] + module_mounts + [test_mount]
+            inputs = base_inputs + module_mounts + [test_mount]
             with open(os.path.join(runner_dir, "run.cf"), "w") as run_cf:
                 run_cf.write(_run_cf_content(inputs, bundle_reports))
                 # cf-agent refuses policy files writable by group or others,
