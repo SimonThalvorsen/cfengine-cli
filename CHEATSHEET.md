@@ -82,6 +82,9 @@ cfengine test tests/
 # fixture merged into the project's def.json)
 cfengine test
 
+# Run promises.cf once during setup instead, then just the test bundles
+cfengine test --test-only
+
 # Without any test_*.cf files, the project's promises.cf is run, and any
 # asserts in it are counted
 

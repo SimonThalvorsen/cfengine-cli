@@ -546,3 +546,26 @@ def test_merge_def_json_appends_the_test_to_the_project(tmp_path):
     assert merged["vars"]["x"] == "fixture"
     assert merged["vars"]["y"] == "1"
     assert merged["vars"]["control_common_bundlesequence_end"] == ["cftest_start_0"]
+
+
+def test_run_files_in_container_runs_policy_in_setup_only_for_test_only(
+    no_real_docker, monkeypatch, tmp_path
+):
+    (tmp_path / "test_x.cf").write_text(_TEST_X)
+    (tmp_path / "masterfiles").mkdir()
+    (tmp_path / "masterfiles" / "promises.cf").write_text("")
+    monkeypatch.chdir(tmp_path)
+    runner_dirs = _capture_runner_dirs(monkeypatch)
+    setups = []
+    monkeypatch.setattr(
+        container,
+        "_run_setup_and_commit",
+        lambda mounts, commands, image: setups.append(commands) or "prepped",
+    )
+    monkeypatch.setattr(container, "_docker_cleanup", lambda *a: None)
+
+    container.run_files_in_container(["test_x.cf"], "masterfiles")
+    container.run_files_in_container(["test_x.cf"], "masterfiles", test_only=True)
+
+    assert [any("promises.cf" in c for c in s) for s in setups] == [False, True]
+    assert ["run.cf" in files for files in runner_dirs] == [False, True]

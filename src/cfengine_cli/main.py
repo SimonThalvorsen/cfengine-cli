@@ -152,6 +152,15 @@ def _get_arg_parser():
         "out/masterfiles from `cfbs build`) to test against, the way a cfbs "
         "project is tested against its own build",
     )
+    tst.add_argument(
+        "--test-only",
+        action="store_true",
+        help="With masterfiles (a cfbs project or --masterfiles), tests run at "
+        "the end of the project's promises.cf, with their fixture. "
+        "--test-only runs promises.cf once during setup instead, then just "
+        "the test bundles: faster, but without fixtures in the project's "
+        "policy",
+    )
 
     dev_parser = subp.add_parser(
         "dev", help="Utilities intended for developers / maintainers of CFEngine"
@@ -349,6 +358,7 @@ def run_command_with_args(args) -> int:
             args.rebuild,
             args.init_dockerfile,
             args.masterfiles,
+            args.test_only,
         )
     if args.command == "report":
         return cfengine_commands.report(

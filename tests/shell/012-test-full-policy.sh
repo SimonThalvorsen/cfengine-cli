@@ -15,14 +15,26 @@ cd "$tmpdir"
 cfengine init --non-interactive </dev/null
 cfengine add ./real_policy/ </dev/null
 
-# The bundle writes a file using a variable only the test fixtures set.
+# The bundle writes a file using a variable only the test fixtures set. By
+# default it runs per test with that test's fixture; with --test-only it only
+# runs once during setup, without any fixture.
 
-# --- The real bundle converges fresh per test file, using that
+# --- Default: the real bundle converges fresh per test file, using that
 # test's own fixture, so both pass. ---
 if ! cfengine test >"$output_file" 2>&1; then
 	cat "$output_file"
-	echo "FAIL: expected the suite to pass (full policy run)"
+	echo "FAIL: expected the suite to pass by default (full policy run)"
 	exit 1
 fi
 cat "$output_file"
 grep -qF "cfengine test: 2 passed, 0 failed, 0 errors" "$output_file"
+
+# --- With --test-only: the real bundle only ran once, with no per-test
+# fixture in scope, so neither test's expected content matches. ---
+if cfengine test --test-only >"$output_file" 2>&1; then
+	cat "$output_file"
+	echo "FAIL: expected the suite to fail with --test-only"
+	exit 1
+fi
+cat "$output_file"
+grep -qF "cfengine test: 0 passed, 2 failed, 0 errors" "$output_file"

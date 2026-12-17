@@ -329,11 +329,14 @@ def test(
     masterfiles_dir: str | None = None,
     dockerfile: str | None = None,
     rebuild: bool = False,
+    test_only: bool = False,
 ) -> int:
     """masterfiles_dir: see container.prepare_test_masterfiles"""
     files = files or discover_test_files()
     if files:
-        return run_files_in_container(files, masterfiles_dir, dockerfile, rebuild)
+        return run_files_in_container(
+            files, masterfiles_dir, dockerfile, rebuild, test_only
+        )
     if masterfiles_dir is not None:
         # No tests: run the whole policy set
         return run_in_container(masterfiles_dir, dockerfile, rebuild)

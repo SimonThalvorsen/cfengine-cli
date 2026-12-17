@@ -463,6 +463,7 @@ def run_files_in_container(
     masterfiles_dir: str | None = None,
     dockerfile: str | None = None,
     rebuild: bool = False,
+    test_only: bool = False,
 ) -> int:
     """Runs each test_*.cf file with cf-agent in its own container, started
     from the (already bootstrapped) test image, and prints a pytest-style
@@ -477,7 +478,9 @@ def run_files_in_container(
     masterfiles_dir (a cfbs project's build, or --masterfiles) is deployed
     once in a shared setup step. If it has a promises.cf, each test runs at
     the end of it (added via def.json, with the test's fixture), so it sees
-    the state a full agent run leaves behind."""
+    the state a full agent run leaves behind. test_only instead runs
+    promises.cf once during setup, without fixtures, and then just the test
+    bundles."""
     require_docker()
     test_files = [os.path.abspath(f) for f in _expand_directories(files)]
     test_files = list(dict.fromkeys(f for f in test_files if _is_test_file(f)))
@@ -511,7 +514,7 @@ def run_files_in_container(
     if masterfiles_dir is None:
         return _run_tests(bundles, project_dir, base_inputs, image_tag)
 
-    full_policy = _has_promises_cf(masterfiles_dir)
+    full_policy = _has_promises_cf(masterfiles_dir) and not test_only
     project = _project_setup(masterfiles_dir, run_policy_in_setup=not full_policy)
     if project.declares_assert:
         base_inputs.remove(_ASSERT_DECLARATION)

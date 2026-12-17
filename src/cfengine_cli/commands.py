@@ -58,7 +58,13 @@ def lint(files, strict, syntax_path) -> int:
 
 
 def test(
-    files, strict, dockerfile=None, rebuild=False, init=False, masterfiles=None
+    files,
+    strict,
+    dockerfile=None,
+    rebuild=False,
+    init=False,
+    masterfiles=None,
+    test_only=False,
 ) -> int:
     if init:
         return init_dockerfile()
@@ -77,7 +83,7 @@ def test(
     rc, masterfiles_dir = prepare_test_masterfiles(masterfiles)
     if rc != 0:
         return rc
-    return _cfengine_test(files, masterfiles_dir, dockerfile, rebuild)
+    return _cfengine_test(files, masterfiles_dir, dockerfile, rebuild, test_only)
 
 
 def dev(subcommand, args) -> int:
