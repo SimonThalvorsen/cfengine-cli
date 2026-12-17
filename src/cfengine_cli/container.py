@@ -342,10 +342,9 @@ def _expand_directories(paths: list) -> list:
     return expanded
 
 
-def _run_cf_content(inputs: list, bundle_reports: list) -> str:
-    """run.cf for one test file: the given inputs, and each test bundle
-    wrapped in START/DONE report bundles, so the output can be attributed
-    to it."""
+def _marker_bundles(bundle_reports: list) -> tuple:
+    """(bundlesequence, bundle definitions): each test bundle wrapped in
+    START/DONE report bundles, so the output can be attributed to it."""
     bundlesequence = []
     bundle_defs = []
     for i, (bundle_name, report_id) in enumerate(bundle_reports):
@@ -365,6 +364,13 @@ def _run_cf_content(inputs: list, bundle_reports: list) -> str:
             "}",
             "",
         ]
+    return bundlesequence, "\n".join(bundle_defs)
+
+
+def _run_cf_content(inputs: list, bundle_reports: list) -> str:
+    """run.cf for one test file: the given inputs and the test bundles, with
+    their START/DONE markers."""
+    bundlesequence, bundle_defs = _marker_bundles(bundle_reports)
     inputs_str = ", ".join(f'"{i}"' for i in inputs)
     sequence = ", ".join(f'"{name}"' for name in bundlesequence)
     return "\n".join(
@@ -375,9 +381,17 @@ def _run_cf_content(inputs: list, bundle_reports: list) -> str:
             f"  bundlesequence => {{ {sequence} }};",
             "}",
             "",
+            bundle_defs,
         ]
-        + bundle_defs
     )
+
+
+def _write_policy(path: str, content: str) -> None:
+    """cf-agent refuses policy files writable by group or others, which is
+    what a host umask like 002 gives."""
+    with open(path, "w") as policy_file:
+        policy_file.write(content)
+    os.chmod(path, 0o600)
 
 
 def run_in_container(
@@ -511,17 +525,17 @@ def _run_tests(
         with tempfile.TemporaryDirectory(prefix="cfengine-test-") as runner_dir:
             test_mount = f"{_PROJECT_DIR}/{rel_path}"
             inputs = base_inputs + module_mounts + [test_mount]
-            with open(os.path.join(runner_dir, "run.cf"), "w") as run_cf:
-                run_cf.write(_run_cf_content(inputs, bundle_reports))
-                # cf-agent refuses policy files writable by group or others,
-                # which is what a host umask like 002 gives
-                os.chmod(run_cf.name, 0o600)
-                mount_args = [
-                    "-v",
-                    f"{project_dir}:{_PROJECT_MOUNT}:ro",
-                    "-v",
-                    f"{runner_dir}:/mnt/runner:ro",
-                ]
+            mount_args = [
+                "-v",
+                f"{project_dir}:{_PROJECT_MOUNT}:ro",
+                "-v",
+                f"{runner_dir}:/mnt/runner:ro",
+            ]
+            entry = "/mnt/runner/run.cf"
+            _write_policy(
+                os.path.join(runner_dir, "run.cf"),
+                _run_cf_content(inputs, bundle_reports),
+            )
             # Augments are read from next to the entry file, run.cf
             fixture = _fixture_for(test_file)
             if fixture is not None:
@@ -534,8 +548,8 @@ def _run_tests(
             run_command = (
                 f"(umask 022 && cp -r {_PROJECT_MOUNT} {_PROJECT_DIR}) && "
                 f"chmod 600 {_ASSERT_DECLARATION} && "
-                f"{paths.bin('cf-promises')} -f /mnt/runner/run.cf && "
-                f"{paths.bin('cf-agent')} -KIf /mnt/runner/run.cf"
+                f"{paths.bin('cf-promises')} -f {entry} && "
+                f"{paths.bin('cf-agent')} -KIf {entry}"
             )
             one = run_and_parse(mount_args, run_command, test_names, image=image_tag)
 
