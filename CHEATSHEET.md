@@ -60,6 +60,28 @@ cfengine build --hub myhub --non-interactive
 cfengine deploy --hub myhub
 ```
 
+## Testing policy with `cfengine test`
+
+Runs `test_*.cf` files (bundles that contain their own `assert:` section) in disposable Docker containers and reports a pytest-style pass/fail summary.
+
+```bash
+# Auto-discover and run tests/test_*.cf
+cfengine test
+
+# Run specific files or directories instead
+cfengine test tests/test_foo.cf
+cfengine test tests/
+
+# Run from the project root, which is mounted into the container, so a test
+# can load project files relative to itself via $(this.promise_dirname)
+
+# Copy the built-in Dockerfile into the project, to edit FROM etc.
+cfengine test --init-dockerfile
+
+# Test against a custom base image (e.g. a different distro), bypassing the build cache
+cfengine test --dockerfile ./my-ubuntu.Dockerfile --rebuild
+```
+
 ## Running the CFEngine agent
 
 ```bash

@@ -104,20 +104,43 @@ def _get_arg_parser():
 
     tst = subp.add_parser(
         "test",
-        help="Lint, then build/run a cfbs project in a throwaway container as one non-interactive check",
-        description="A convenience wrapper chaining `cfengine lint`, `cfengine build`, `cfengine deploy` and `cfengine run` "
-        "to quickly test a module or policy-set end-to-end.",
+        help="Lint, then run test_*.cf files in throwaway containers",
+        description="Lints, then runs each test_*.cf file with cf-agent in its "
+        "own container (bootstrapped to itself) and reports its assert: results.",
     )
     tst.add_argument(
         "--strict",
         type=str,
-        default="yes",
-        help="Strict mode for linting. Default=yes, checks for undefined promise types, bundles, bodies, functions",
+        default="no",
+        help="Strict mode for linting. Default=no: test policy commonly calls "
+        "the masterfiles standard library (m(), insert_lines(), ...), which "
+        "strict mode would report as undefined. --strict=yes checks for "
+        "undefined promise types, bundles, bodies, functions",
     )
     tst.add_argument(
         "files",
         nargs="*",
-        help="Files/Folder to lint (default is . (the entire project))",
+        help="Files/Folder to lint and test (default: runs tests/test_*.cf, "
+        "after linting the entire project)",
+    )
+    tst.add_argument(
+        "--dockerfile",
+        type=str,
+        default=None,
+        help="Path to a custom Dockerfile (or its directory) to build the test "
+        "container from, instead of the built-in one -- e.g. to test against "
+        "a different base distro",
+    )
+    tst.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="Force a clean rebuild of the test container image, bypassing "
+        "Docker's build cache",
+    )
+    tst.add_argument(
+        "--init-dockerfile",
+        action="store_true",
+        help="Copy the built-in Dockerfile here, to edit and use with --dockerfile",
     )
 
     dev_parser = subp.add_parser(
@@ -312,6 +335,9 @@ def run_command_with_args(args) -> int:
         return commands.test(
             args.files,
             (args.strict.lower() in ("y", "ye", "yes")),
+            args.dockerfile,
+            args.rebuild,
+            args.init_dockerfile,
         )
     if args.command == "report":
         return cfengine_commands.report(
