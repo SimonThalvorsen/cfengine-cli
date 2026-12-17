@@ -1,3 +1,4 @@
+import json
 import os
 
 import pytest
@@ -523,3 +524,22 @@ def test_run_in_container_counts_a_broken_run_as_an_error(
 def test_run_in_container_needs_promises_cf(tmp_path):
     with pytest.raises(UserError, match="promises.cf"):
         container.run_in_container(str(tmp_path))
+
+
+def test_merge_def_json_appends_the_test_to_the_project(tmp_path):
+    (tmp_path / "def.json").write_text(
+        '{"inputs": ["services/a.cf"], "vars": {"x": "project"}}'
+    )
+    fixture = tmp_path / "fixture.json"
+    fixture.write_text('{"vars": {"x": "fixture", "y": "1"}}')
+
+    merged = json.loads(
+        container._merge_def_json(
+            str(tmp_path), str(fixture), ["/mnt/t.cf"], ["cftest_start_0"]
+        )
+    )
+
+    assert merged["inputs"] == ["services/a.cf", "/mnt/t.cf"]
+    assert merged["vars"]["x"] == "fixture"
+    assert merged["vars"]["y"] == "1"
+    assert merged["vars"]["control_common_bundlesequence_end"] == ["cftest_start_0"]

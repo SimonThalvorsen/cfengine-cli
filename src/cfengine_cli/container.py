@@ -1,5 +1,6 @@
 import glob
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import uuid
 from typing import NamedTuple
 
 from cfbs.commands import build_command
-from cfbs.utils import is_cfbs_repo
+from cfbs.utils import is_cfbs_repo, merge_json, read_json
 
 from cfengine_cli import paths
 from cfengine_cli.report import (
@@ -384,6 +385,22 @@ def _run_cf_content(inputs: list, bundle_reports: list) -> str:
             bundle_defs,
         ]
     )
+
+
+def _merge_def_json(
+    masterfiles_dir: str, fixture: str | None, inputs: list, bundlesequence: list
+) -> str:
+    """The project's def.json, with the fixture merged in the way `cfbs
+    build` merges def.json (objects merge, lists append), plus the test's
+    inputs and bundles at the end of the bundlesequence."""
+    merged = read_json(os.path.join(masterfiles_dir, "def.json")) or {}
+    if fixture is not None:
+        merged = merge_json(merged, read_json(fixture) or {})
+    extra = {
+        "inputs": inputs,
+        "vars": {"control_common_bundlesequence_end": bundlesequence},
+    }
+    return json.dumps(merge_json(merged, extra), indent=2)
 
 
 def _write_policy(path: str, content: str) -> None:
