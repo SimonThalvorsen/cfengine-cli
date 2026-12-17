@@ -387,3 +387,52 @@ def test_run_setup_and_commit_cleans_up_on_ctrl_c(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         container._run_setup_and_commit([], ["true"], "some-tag:latest")
     assert cleaned and cleaned[0][:2] == ("rm", "-f")
+
+
+def _agent_runs(project):
+    """The policy files setup runs cf-agent on, in order."""
+    return [
+        c.split(" -KIf ")[1].split()[0].rsplit("/", 1)[-1]
+        for c in project.setup_commands
+        if " -KIf " in c
+    ]
+
+
+def test_project_setup_runs_update_then_promises_like_a_first_agent_run(tmp_path):
+    (tmp_path / "promises.cf").write_text("")
+    project = container._project_setup(str(tmp_path))
+    [bootstrap] = [c for c in project.setup_commands if "--bootstrap" in c]
+    assert "--skip-bootstrap-policy-run" in bootstrap
+    assert _agent_runs(project) == ["update.cf", "promises.cf"]
+    [update] = [c for c in project.setup_commands if "update.cf" in c]
+    assert "persistent_disable_cf_execd" in update
+
+
+def test_project_setup_can_skip_the_policy_run(tmp_path):
+    (tmp_path / "promises.cf").write_text("")
+    project = container._project_setup(str(tmp_path), run_policy_in_setup=False)
+    assert _agent_runs(project) == ["update.cf"]
+
+
+def test_project_setup_without_masterfiles_module_keeps_the_image_policy(tmp_path):
+    project = container._project_setup(str(tmp_path))
+    assert not any("rm -rf" in c for c in project.setup_commands)
+    assert _agent_runs(project) == []
+
+
+def test_project_setup_copies_with_a_strict_umask(tmp_path):
+    (tmp_path / "modules").mkdir()
+    project = container._project_setup(str(tmp_path))
+    copies = [c for c in project.setup_commands if "cp -r" in c]
+    assert len(copies) == 2
+    assert all(c.startswith("(umask 022 && ") for c in copies)
+
+
+def test_project_setup_ignores_assert_declaration_in_comments(tmp_path):
+    (tmp_path / "services").mkdir()
+    init = tmp_path / "services" / "init.cf"
+    init.write_text("# promise agent assert\n")
+    assert not container._project_setup(str(tmp_path)).declares_assert
+    with open(container.assert_module_declaration_path()) as declaration:
+        init.write_text(declaration.read())
+    assert container._project_setup(str(tmp_path)).declares_assert

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+from typing import NamedTuple
 
 from cfengine_cli import paths
 from cfengine_cli.report import RunResults, run_and_parse, print_report
@@ -125,6 +126,67 @@ def _run_setup_and_commit(
     return prepped_tag
 
 
+def _has_promises_cf(masterfiles_dir: str | None) -> bool:
+    """False for a cfbs project built without the masterfiles module."""
+    return masterfiles_dir is not None and os.path.isfile(
+        os.path.join(masterfiles_dir, "promises.cf")
+    )
+
+
+class ProjectSetup(NamedTuple):
+    mount_args: list
+    setup_commands: list
+    init_mount: str | None  # the project's services/init.cf, if any
+    declares_assert: bool  # whether that declares the assert promise type
+
+
+def _project_setup(
+    masterfiles_dir: str, run_policy_in_setup: bool = True
+) -> ProjectSetup:
+    """Commands that deploy a built masterfiles directory in the container
+    and do what a host's first agent run does: bootstrap, update.cf, then
+    (if run_policy_in_setup) promises.cf once."""
+    abs_masterfiles = os.path.abspath(masterfiles_dir)
+    cf_agent = paths.bin("cf-agent")
+    # The built files may be group-writable, which cf-agent refuses
+    copy = "(umask 022 && cp -r /mnt/project_masterfiles{} {})"
+    if _has_promises_cf(masterfiles_dir):
+        setup_commands = [
+            "rm -rf /var/cfengine/inputs /var/cfengine/masterfiles",
+            copy.format("", "/var/cfengine/masterfiles"),
+            f"{cf_agent} --bootstrap 127.0.0.1 "
+            "--skip-bootstrap-service-start --skip-bootstrap-policy-run",
+            # update.cf fetches from this host's cf-serverd, which is already
+            # listening when the command returns
+            paths.bin("cf-serverd"),
+            # cf-execd would schedule policy runs of its own during setup
+            f"{cf_agent} -KIf /var/cfengine/inputs/update.cf "
+            "-D persistent_disable_cf_execd",
+        ]
+        if run_policy_in_setup:
+            setup_commands.append(f"{cf_agent} -KIf /var/cfengine/inputs/promises.cf")
+    else:
+        # No masterfiles module: keep the image's own policy (and stdlib),
+        # just add the project's files on top
+        setup_commands = [copy.format("/.", "/var/cfengine/masterfiles/")]
+    if os.path.isdir(os.path.join(abs_masterfiles, "modules")):
+        setup_commands.append(copy.format("/modules/.", "/var/cfengine/modules/"))
+
+    init_mount = None
+    declares_assert = False
+    project_init_file = os.path.join(abs_masterfiles, "services", "init.cf")
+    if os.path.isfile(project_init_file):
+        init_mount = "/var/cfengine/masterfiles/services/init.cf"
+        declares_assert = "assert" in _declared_promise_types(project_init_file)
+
+    return ProjectSetup(
+        mount_args=["-v", f"{abs_masterfiles}:/mnt/project_masterfiles:ro"],
+        setup_commands=setup_commands,
+        init_mount=init_mount,
+        declares_assert=declares_assert,
+    )
+
+
 def _node_text(node) -> str:
     return node.text.decode()
 
@@ -196,6 +258,19 @@ def _bundle_names_declared_in(path: str) -> list:
 
     if not names:
         raise UserError(f"No bundle with an 'assert:' section found in {path}")
+    return names
+
+
+def _declared_promise_types(cf_file_path: str) -> set:
+    """Names of the `promise agent <name>` blocks in a file."""
+    tree, _, _ = _parse_policy_file(cf_file_path)
+    names = set()
+    for node in tree.root_node.children:
+        if node.type != "promise_block":
+            continue
+        kinds = {child.type: child for child in node.children}
+        if _node_text(kinds["promise_block_type"]) == "agent":
+            names.add(_node_text(kinds["promise_block_name"]))
     return names
 
 
