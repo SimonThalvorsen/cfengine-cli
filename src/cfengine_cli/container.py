@@ -1,3 +1,4 @@
+import glob
 import hashlib
 import os
 import shutil
@@ -164,6 +165,11 @@ def discover_test_files(tests_dir: str = "tests") -> list:
     )
 
 
+def discover_module_files() -> list:
+    """Module policy (`<module>/main.cf`), loaded in every test."""
+    return sorted(glob.glob("*/main.cf"))
+
+
 def _expand_directories(paths: list) -> list:
     """Files are kept as given; directories are walked for test_*.cf files,
     skipping hidden directories."""
@@ -178,10 +184,10 @@ def _expand_directories(paths: list) -> list:
     return expanded
 
 
-def _run_cf_content(test_mount: str, bundle_reports: list) -> str:
-    """run.cf for one test file: the stdlib, the assert declaration and the
-    test file as inputs, and each test bundle wrapped in START/DONE report
-    bundles, so the output can be attributed to it."""
+def _run_cf_content(inputs: list, bundle_reports: list) -> str:
+    """run.cf for one test file: the given inputs, and each test bundle
+    wrapped in START/DONE report bundles, so the output can be attributed
+    to it."""
     bundlesequence = []
     bundle_defs = []
     for i, (bundle_name, report_id) in enumerate(bundle_reports):
@@ -201,13 +207,13 @@ def _run_cf_content(test_mount: str, bundle_reports: list) -> str:
             "}",
             "",
         ]
-    inputs = ", ".join(f'"{i}"' for i in [_STDLIB, _ASSERT_DECLARATION, test_mount])
+    inputs_str = ", ".join(f'"{i}"' for i in inputs)
     sequence = ", ".join(f'"{name}"' for name in bundlesequence)
     return "\n".join(
         [
             "body common control",
             "{",
-            f"  inputs => {{ {inputs} }};",
+            f"  inputs => {{ {inputs_str} }};",
             f"  bundlesequence => {{ {sequence} }};",
             "}",
             "",
@@ -245,7 +251,8 @@ def run_files_in_container(
 
     The current directory is mounted read-only and copied inside
     the container, so a test can load other project files relative to itself via
-    $(this.promise_dirname) (see tests/shell/007-test-container.sh)."""
+    $(this.promise_dirname) (see tests/shell/007-test-container.sh).
+    Module files (`*/main.cf`) are loaded in every test."""
     require_docker()
     test_files = [os.path.abspath(f) for f in _expand_directories(files)]
     test_files = list(dict.fromkeys(f for f in test_files if _is_test_file(f)))
@@ -275,6 +282,7 @@ def run_files_in_container(
             f"{dockerfile} lacks CFEngine/the assert module -- base it on the built-in one."
         )
 
+    module_mounts = [f"{_PROJECT_DIR}/{m}" for m in discover_module_files()]
     report_ids = []
     results = RunResults(set(), {}, [])
     for test_file in test_files:
@@ -288,8 +296,9 @@ def run_files_in_container(
 
         with tempfile.TemporaryDirectory(prefix="cfengine-test-") as runner_dir:
             test_mount = f"{_PROJECT_DIR}/{rel_path}"
+            inputs = [_STDLIB, _ASSERT_DECLARATION] + module_mounts + [test_mount]
             with open(os.path.join(runner_dir, "run.cf"), "w") as run_cf:
-                run_cf.write(_run_cf_content(test_mount, bundle_reports))
+                run_cf.write(_run_cf_content(inputs, bundle_reports))
                 # cf-agent refuses policy files writable by group or others,
                 # which is what a host umask like 002 gives
                 os.chmod(run_cf.name, 0o600)

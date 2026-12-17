@@ -74,6 +74,7 @@ cfengine test tests/
 
 # Run from the project root, which is mounted into the container, so a test
 # can load project files relative to itself via $(this.promise_dirname)
+# Module files (*/main.cf) are loaded in every test
 
 # Copy the built-in Dockerfile into the project, to edit FROM etc.
 cfengine test --init-dockerfile

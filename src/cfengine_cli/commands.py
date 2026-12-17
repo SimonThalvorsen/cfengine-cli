@@ -14,7 +14,11 @@ from cfengine_cli.initialize_project import (
     init_policy_set,
     init_promise_type,
 )
-from cfengine_cli.container import assert_module_declaration_path, init_dockerfile
+from cfengine_cli.container import (
+    assert_module_declaration_path,
+    discover_module_files,
+    init_dockerfile,
+)
 from cf_remote.paths import cf_remote_dir
 from cfengine_cli.cfengine_wrapper.cfengine_commands import test as _cfengine_test
 from pydantic import ValidationError
@@ -55,10 +59,10 @@ def lint(files, strict, syntax_path) -> int:
 def test(files, strict, dockerfile=None, rebuild=False, init=False) -> int:
     if init:
         return init_dockerfile()
-    # Adds the assert module so linting passes
-    lint_targets = (list(files) if files else ["."]) + [
-        assert_module_declaration_path()
-    ]
+    # Named tests are linted with the modules they run with, plus the assert
+    # declaration
+    targets = dict.fromkeys(discover_module_files() + list(files)) if files else ["."]
+    lint_targets = list(targets) + [assert_module_declaration_path()]
 
     errors = _lint(lint_targets, strict, None)
     if errors != 0:

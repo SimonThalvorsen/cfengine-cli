@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 import cfengine_cli.container as container
@@ -263,12 +265,45 @@ def test_run_files_in_container_rejects_tests_outside_cwd(
 
 def test_run_cf_content_wraps_each_bundle_and_loads_the_test():
     content = container._run_cf_content(
-        "/mnt/project/tests/test_x.cf", [("test_x", "tests/test_x.cf::test_x")]
+        ["/mnt/project/tests/test_x.cf"], [("test_x", "tests/test_x.cf::test_x")]
     )
 
     assert '"/mnt/project/tests/test_x.cf"' in content
     assert '"cftest_start_0", "test_x", "cftest_done_0"' in content
     assert "[CFTEST-DONE] tests/test_x.cf::test_x" in content
+
+
+def _capture_runner_dirs(monkeypatch):
+    """Like _capture_run_and_parse, but collects {file name: contents} of each
+    test's /mnt/runner."""
+    runner_dirs = []
+
+    def fake_run_and_parse(mount_args, script, test_names, image):
+        [mount] = [m for m in mount_args if m.endswith(":/mnt/runner:ro")]
+        runner_dir = mount.split(":")[0]
+        contents = {}
+        for name in os.listdir(runner_dir):
+            with open(os.path.join(runner_dir, name)) as f:
+                contents[name] = f.read()
+        runner_dirs.append(contents)
+        return container.RunResults(set(test_names), {n: [] for n in test_names}, [])
+
+    monkeypatch.setattr(container, "run_and_parse", fake_run_and_parse)
+    monkeypatch.setattr(container, "print_report", lambda *a: 0)
+    return runner_dirs
+
+
+def test_run_files_in_container_loads_modules(no_real_docker, monkeypatch, tmp_path):
+    (tmp_path / "mod").mkdir()
+    (tmp_path / "mod" / "main.cf").write_text("bundle agent mod {}\n")
+    (tmp_path / "test_x.cf").write_text(_TEST_X)
+    monkeypatch.chdir(tmp_path)
+    runner_dirs = _capture_runner_dirs(monkeypatch)
+
+    container.run_files_in_container(["test_x.cf"])
+
+    # From the copy made with a strict umask, not the mount
+    assert '"/mnt/project-copy/mod/main.cf"' in runner_dirs[0]["run.cf"]
 
 
 # init_dockerfile
