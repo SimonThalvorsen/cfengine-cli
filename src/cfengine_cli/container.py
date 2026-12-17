@@ -475,8 +475,9 @@ def run_files_in_container(
     tests/fixtures/test_x.json is used as test_x.cf's def.json.
 
     masterfiles_dir (a cfbs project's build, or --masterfiles) is deployed
-    once in a shared setup step, with its promises.cf run once, so every
-    test starts from that state."""
+    once in a shared setup step. If it has a promises.cf, each test runs at
+    the end of it (added via def.json, with the test's fixture), so it sees
+    the state a full agent run leaves behind."""
     require_docker()
     test_files = [os.path.abspath(f) for f in _expand_directories(files)]
     test_files = list(dict.fromkeys(f for f in test_files if _is_test_file(f)))
@@ -506,11 +507,12 @@ def run_files_in_container(
             f"{dockerfile} lacks CFEngine/the assert module -- base it on the built-in one."
         )
 
-    base_inputs = [_STDLIB, _ASSERT_DECLARATION]
+    base_inputs = [_ASSERT_DECLARATION]
     if masterfiles_dir is None:
         return _run_tests(bundles, project_dir, base_inputs, image_tag)
 
-    project = _project_setup(masterfiles_dir)
+    full_policy = _has_promises_cf(masterfiles_dir)
+    project = _project_setup(masterfiles_dir, run_policy_in_setup=not full_policy)
     if project.declares_assert:
         base_inputs.remove(_ASSERT_DECLARATION)
     if project.init_mount is not None:
@@ -519,16 +521,28 @@ def run_files_in_container(
         project.mount_args, project.setup_commands, image_tag
     )
     try:
-        return _run_tests(bundles, project_dir, base_inputs, prepped_image)
+        return _run_tests(
+            bundles,
+            project_dir,
+            base_inputs,
+            prepped_image,
+            full_policy_masterfiles=masterfiles_dir if full_policy else None,
+        )
     finally:
         _docker_cleanup("rmi", prepped_image)
 
 
 def _run_tests(
-    bundles: dict, project_dir: str, base_inputs: list, image_tag: str
+    bundles: dict,
+    project_dir: str,
+    base_inputs: list,
+    image_tag: str,
+    full_policy_masterfiles: str | None = None,
 ) -> int:
     """bundles: {test file: names of its test bundles}. base_inputs are
-    loaded before the module files and the test itself."""
+    loaded before the module files and the test itself.
+    full_policy_masterfiles: run each test at the end of that promises.cf
+    instead of from a generated run.cf."""
     module_mounts = [f"{_PROJECT_DIR}/{m}" for m in discover_module_files()]
     report_ids = []
     results = RunResults(set(), {}, [])
@@ -548,15 +562,34 @@ def _run_tests(
                 "-v",
                 f"{runner_dir}:/mnt/runner:ro",
             ]
-            entry = "/mnt/runner/run.cf"
-            _write_policy(
-                os.path.join(runner_dir, "run.cf"),
-                _run_cf_content(inputs, bundle_reports),
-            )
-            # Augments are read from next to the entry file, run.cf
             fixture = _fixture_for(test_file)
-            if fixture is not None:
-                shutil.copyfile(fixture, os.path.join(runner_dir, "def.json"))
+            # Augments are read from next to the entry file
+            def_json = os.path.join(runner_dir, "def.json")
+            if full_policy_masterfiles is not None:
+                entry = "/var/cfengine/masterfiles/promises.cf"
+                bundlesequence, bundle_defs = _marker_bundles(bundle_reports)
+                _write_policy(os.path.join(runner_dir, "markers.cf"), bundle_defs)
+                merged = _merge_def_json(
+                    full_policy_masterfiles,
+                    fixture,
+                    inputs + ["/mnt/runner/markers.cf"],
+                    bundlesequence,
+                )
+                with open(def_json, "w") as def_json_file:
+                    def_json_file.write(merged)
+                mount_args += [
+                    "-v",
+                    f"{def_json}:/var/cfengine/masterfiles/def.json:ro",
+                ]
+            else:
+                entry = "/mnt/runner/run.cf"
+                # promises.cf loads the stdlib itself, run.cf has to
+                _write_policy(
+                    os.path.join(runner_dir, "run.cf"),
+                    _run_cf_content([_STDLIB] + inputs, bundle_reports),
+                )
+                if fixture is not None:
+                    shutil.copyfile(fixture, def_json)
             # The project files may be group-writable too, so run on a
             # copy made with a strict umask. Same for the assert declaration,
             # as COPY in the Dockerfile keeps the host's file mode.

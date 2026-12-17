@@ -77,8 +77,9 @@ cfengine test tests/
 # Module files (*/main.cf) are loaded in every test, and a fixture
 # tests/fixtures/test_<name>.json is used as that test's def.json
 
-# Inside a cfbs project: builds first, deploys the build in the container and
-# runs its promises.cf once, then runs the tests
+# Inside a cfbs project: builds first, deploys the build in the container,
+# then runs each test at the end of the project's promises.cf (with the test's
+# fixture merged into the project's def.json)
 cfengine test
 
 # Without any test_*.cf files, the project's promises.cf is run, and any

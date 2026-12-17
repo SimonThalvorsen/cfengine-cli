@@ -455,8 +455,11 @@ def test_run_files_in_container_tests_against_the_deployed_masterfiles(
 
     container.run_files_in_container(["test_x.cf"], "masterfiles")
 
-    init = '"/var/cfengine/masterfiles/services/init.cf"'
-    assert init in runner_dirs[0]["run.cf"]
+    # At the end of the project's promises.cf, through its def.json
+    assert "run.cf" not in runner_dirs[0]
+    def_json = json.loads(runner_dirs[0]["def.json"])
+    assert "/var/cfengine/masterfiles/services/init.cf" in def_json["inputs"]
+    assert def_json["vars"]["control_common_bundlesequence_end"][1] == "test_x"
     assert cleaned == [("rmi", "prepped")]
 
 

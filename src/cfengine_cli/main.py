@@ -108,7 +108,7 @@ def _get_arg_parser():
         description="Lints, then runs each test_*.cf file with cf-agent in its "
         "own container (bootstrapped to itself) and reports its assert: results. "
         "In a cfbs project, the project is built and deployed in the container "
-        "first.",
+        "first, and each test runs at the end of its promises.cf.",
     )
     tst.add_argument(
         "--strict",
