@@ -18,6 +18,7 @@ from cfengine_cli.container import (
     assert_module_declaration_path,
     discover_module_files,
     init_dockerfile,
+    prepare_test_masterfiles,
 )
 from cf_remote.paths import cf_remote_dir
 from cfengine_cli.cfengine_wrapper.cfengine_commands import test as _cfengine_test
@@ -56,7 +57,9 @@ def lint(files, strict, syntax_path) -> int:
     return errors
 
 
-def test(files, strict, dockerfile=None, rebuild=False, init=False) -> int:
+def test(
+    files, strict, dockerfile=None, rebuild=False, init=False, masterfiles=None
+) -> int:
     if init:
         return init_dockerfile()
     # Named tests are linted with the modules they run with, plus the assert
@@ -71,7 +74,10 @@ def test(files, strict, dockerfile=None, rebuild=False, init=False) -> int:
         return errors
 
     print("Lint passed, no errors found.")
-    return _cfengine_test(files, dockerfile, rebuild)
+    rc, masterfiles_dir = prepare_test_masterfiles(masterfiles)
+    if rc != 0:
+        return rc
+    return _cfengine_test(files, masterfiles_dir, dockerfile, rebuild)
 
 
 def dev(subcommand, args) -> int:

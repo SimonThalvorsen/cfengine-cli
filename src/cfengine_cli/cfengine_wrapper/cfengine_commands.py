@@ -326,20 +326,21 @@ def deploy(
 
 def test(
     files: list[str] | None = None,
+    masterfiles_dir: str | None = None,
     dockerfile: str | None = None,
     rebuild: bool = False,
 ) -> int:
+    """masterfiles_dir: see container.prepare_test_masterfiles"""
     files = files or discover_test_files()
-    if not files and is_cfbs_repo():
-        # No tests: build and run the whole policy set, as before test_*.cf
-        return build_command() or run_in_container(
-            "out/masterfiles", dockerfile, rebuild
-        )
-    if not files:
-        raise UserError(
-            "Nothing to test here -- no test_*.cf files found in tests/ or ."
-        )
-    return run_files_in_container(files, dockerfile=dockerfile, rebuild=rebuild)
+    if files:
+        return run_files_in_container(files, masterfiles_dir, dockerfile, rebuild)
+    if masterfiles_dir is not None:
+        # No tests: run the whole policy set
+        return run_in_container(masterfiles_dir, dockerfile, rebuild)
+    raise UserError(
+        "Nothing to test here -- no test_*.cf files found in tests/ or ., "
+        "and no cfbs project."
+    )
 
 
 def show(target: list[str] | None = None) -> int:

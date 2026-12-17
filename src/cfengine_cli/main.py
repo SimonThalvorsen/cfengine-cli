@@ -106,7 +106,9 @@ def _get_arg_parser():
         "test",
         help="Lint, then run test_*.cf files in throwaway containers",
         description="Lints, then runs each test_*.cf file with cf-agent in its "
-        "own container (bootstrapped to itself) and reports its assert: results.",
+        "own container (bootstrapped to itself) and reports its assert: results. "
+        "In a cfbs project, the project is built and deployed in the container "
+        "first.",
     )
     tst.add_argument(
         "--strict",
@@ -141,6 +143,14 @@ def _get_arg_parser():
         "--init-dockerfile",
         action="store_true",
         help="Copy the built-in Dockerfile here, to edit and use with --dockerfile",
+    )
+    tst.add_argument(
+        "--masterfiles",
+        type=str,
+        default=None,
+        help="Outside a cfbs project: a built masterfiles directory (e.g. "
+        "out/masterfiles from `cfbs build`) to test against, the way a cfbs "
+        "project is tested against its own build",
     )
 
     dev_parser = subp.add_parser(
@@ -338,6 +348,7 @@ def run_command_with_args(args) -> int:
             args.dockerfile,
             args.rebuild,
             args.init_dockerfile,
+            args.masterfiles,
         )
     if args.command == "report":
         return cfengine_commands.report(

@@ -77,6 +77,13 @@ cfengine test tests/
 # Module files (*/main.cf) are loaded in every test, and a fixture
 # tests/fixtures/test_<name>.json is used as that test's def.json
 
+# Inside a cfbs project: builds first, deploys the build in the container and
+# runs its promises.cf once, then runs the tests
+cfengine test
+
+# Outside a cfbs project: test against a built masterfiles directory
+cfengine test --masterfiles ./out/masterfiles
+
 # Copy the built-in Dockerfile into the project, to edit FROM etc.
 cfengine test --init-dockerfile
 

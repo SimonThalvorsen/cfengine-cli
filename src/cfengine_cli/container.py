@@ -7,6 +7,9 @@ import tempfile
 import uuid
 from typing import NamedTuple
 
+from cfbs.commands import build_command
+from cfbs.utils import is_cfbs_repo
+
 from cfengine_cli import paths
 from cfengine_cli.report import RunResults, run_and_parse, print_report
 from cfengine_cli.lint import _parse_policy_file
@@ -124,6 +127,27 @@ def _run_setup_and_commit(
         # Also on Ctrl-C, which doesn't stop the container by itself
         _docker_cleanup("rm", "-f", container_name)
     return prepped_tag
+
+
+def prepare_test_masterfiles(masterfiles: str | None = None) -> tuple:
+    """(rc, masterfiles_dir) for `cfengine test`: a cfbs project is built and
+    tested against its own out/masterfiles; outside one, --masterfiles names
+    a built masterfiles directory to use instead; otherwise None."""
+    if is_cfbs_repo():
+        if masterfiles is not None:
+            raise UserError(
+                "--masterfiles is for tests outside a cfbs project -- a cfbs "
+                "project is tested against its own build (out/masterfiles)."
+            )
+        return build_command(), "out/masterfiles"
+    if masterfiles is None:
+        return 0, None
+    if not os.path.isfile(os.path.join(masterfiles, "promises.cf")):
+        raise UserError(
+            f"--masterfiles '{masterfiles}' has no promises.cf -- point it at a "
+            "built masterfiles directory, e.g. out/masterfiles from `cfbs build`."
+        )
+    return 0, masterfiles
 
 
 def _has_promises_cf(masterfiles_dir: str | None) -> bool:
@@ -371,7 +395,10 @@ def run_in_container(
 
 
 def run_files_in_container(
-    files: list, dockerfile: str | None = None, rebuild: bool = False
+    files: list,
+    masterfiles_dir: str | None = None,
+    dockerfile: str | None = None,
+    rebuild: bool = False,
 ) -> int:
     """Runs each test_*.cf file with cf-agent in its own container, started
     from the (already bootstrapped) test image, and prints a pytest-style
@@ -381,7 +408,11 @@ def run_files_in_container(
     the container, so a test can load other project files relative to itself via
     $(this.promise_dirname) (see tests/shell/007-test-container.sh).
     Module files (`*/main.cf`) are loaded in every test, and a
-    tests/fixtures/test_x.json is used as test_x.cf's def.json."""
+    tests/fixtures/test_x.json is used as test_x.cf's def.json.
+
+    masterfiles_dir (a cfbs project's build, or --masterfiles) is deployed
+    once in a shared setup step, with its promises.cf run once, so every
+    test starts from that state."""
     require_docker()
     test_files = [os.path.abspath(f) for f in _expand_directories(files)]
     test_files = list(dict.fromkeys(f for f in test_files if _is_test_file(f)))
@@ -412,7 +443,21 @@ def run_files_in_container(
         )
 
     base_inputs = [_STDLIB, _ASSERT_DECLARATION]
-    return _run_tests(bundles, project_dir, base_inputs, image_tag)
+    if masterfiles_dir is None:
+        return _run_tests(bundles, project_dir, base_inputs, image_tag)
+
+    project = _project_setup(masterfiles_dir)
+    if project.declares_assert:
+        base_inputs.remove(_ASSERT_DECLARATION)
+    if project.init_mount is not None:
+        base_inputs.append(project.init_mount)
+    prepped_image = _run_setup_and_commit(
+        project.mount_args, project.setup_commands, image_tag
+    )
+    try:
+        return _run_tests(bundles, project_dir, base_inputs, prepped_image)
+    finally:
+        _docker_cleanup("rmi", prepped_image)
 
 
 def _run_tests(

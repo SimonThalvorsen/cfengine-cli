@@ -436,3 +436,48 @@ def test_project_setup_ignores_assert_declaration_in_comments(tmp_path):
     with open(container.assert_module_declaration_path()) as declaration:
         init.write_text(declaration.read())
     assert container._project_setup(str(tmp_path)).declares_assert
+
+
+def test_run_files_in_container_tests_against_the_deployed_masterfiles(
+    no_real_docker, monkeypatch, tmp_path
+):
+    (tmp_path / "test_x.cf").write_text(_TEST_X)
+    (tmp_path / "masterfiles" / "services").mkdir(parents=True)
+    (tmp_path / "masterfiles" / "promises.cf").write_text("")
+    (tmp_path / "masterfiles" / "services" / "init.cf").write_text("")
+    monkeypatch.chdir(tmp_path)
+    runner_dirs = _capture_runner_dirs(monkeypatch)
+    cleaned = []
+    monkeypatch.setattr(container, "_run_setup_and_commit", lambda *a: "prepped")
+    monkeypatch.setattr(container, "_docker_cleanup", lambda *a: cleaned.append(a))
+
+    container.run_files_in_container(["test_x.cf"], "masterfiles")
+
+    init = '"/var/cfengine/masterfiles/services/init.cf"'
+    assert init in runner_dirs[0]["run.cf"]
+    assert cleaned == [("rmi", "prepped")]
+
+
+def test_prepare_test_masterfiles_without_project_or_flag(monkeypatch):
+    monkeypatch.setattr(container, "is_cfbs_repo", lambda: False)
+    assert container.prepare_test_masterfiles(None) == (0, None)
+
+
+def test_prepare_test_masterfiles_accepts_built_masterfiles(monkeypatch, tmp_path):
+    monkeypatch.setattr(container, "is_cfbs_repo", lambda: False)
+    (tmp_path / "promises.cf").write_text("")
+    assert container.prepare_test_masterfiles(str(tmp_path)) == (0, str(tmp_path))
+
+
+def test_prepare_test_masterfiles_rejects_dir_without_promises_cf(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(container, "is_cfbs_repo", lambda: False)
+    with pytest.raises(UserError, match="promises.cf"):
+        container.prepare_test_masterfiles(str(tmp_path))
+
+
+def test_prepare_test_masterfiles_rejects_flag_in_cfbs_project(monkeypatch, tmp_path):
+    monkeypatch.setattr(container, "is_cfbs_repo", lambda: True)
+    with pytest.raises(UserError, match="cfbs project"):
+        container.prepare_test_masterfiles(str(tmp_path))
